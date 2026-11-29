@@ -24,7 +24,6 @@ world, faces, face_n, corner_n = [], [], [], []
 cam = {"az": 30.0, "el": 20.0, "dist": 6.0}
 obj_rgb = (70, 140, 230)
 light_rgb = (255, 255, 255)
-image = None
 job = None
 drag = None
 
@@ -52,9 +51,7 @@ def mul_point(p, m):
 
 def normal_matrix(m):
     a = [row[:3] for row in m[:3]]
-    cof = [[a[(i + 1) % 3][(j + 1) % 3] * a[(i + 2) % 3][(j + 2) % 3]
-            - a[(i + 1) % 3][(j + 2) % 3] * a[(i + 2) % 3][(j + 1) % 3] for j in range(3)]
-           for i in range(3)]
+    cof = [[a[(i + 1) % 3][(j + 1) % 3] * a[(i + 2) % 3][(j + 2) % 3] - a[(i + 1) % 3][(j + 2) % 3] * a[(i + 2) % 3][(j + 1) % 3] for j in range(3)] for i in range(3)]
     det = a[0][0] * cof[0][0] + a[0][1] * cof[0][1] + a[0][2] * cof[0][2]
     if abs(det) < 1e-9:
         raise ValueError("Вырожденное преобразование (масштаб 0)")
@@ -65,14 +62,18 @@ def view_matrix(pos, direction, up=(0, 1, 0)):
     f = normalize(direction)
     r = normalize(cross(f, up))
     u = cross(r, f)
-    return [[r[0], u[0], -f[0], 0], [r[1], u[1], -f[1], 0], [r[2], u[2], -f[2], 0],
+    return [[r[0], u[0], -f[0], 0],
+            [r[1], u[1], -f[1], 0],
+            [r[2], u[2], -f[2], 0],
             [-dot(pos, r), -dot(pos, u), dot(pos, f), 1]]
 
 
 def projection_matrix(fov_deg, aspect, near, far):
     t = 1 / math.tan(math.radians(fov_deg) / 2)
-    return [[t / aspect, 0, 0, 0], [0, t, 0, 0],
-            [0, 0, (far + near) / (near - far), -1], [0, 0, 2 * far * near / (near - far), 0]]
+    return [[t / aspect, 0, 0, 0],
+            [0, t, 0, 0],
+            [0, 0, (far + near) / (near - far), -1],
+            [0, 0, 2 * far * near / (near - far), 0]]
 
 
 def normal_of(verts, f):
@@ -124,7 +125,7 @@ def load_obj(path):
     if norms and all(len(n) == len(f) for n, f in zip(fnorms, fcs)):
         if any(not 0 <= i < len(norms) for n in fnorms for i in n):
             raise ValueError("Некорректные номера нормалей в OBJ")
-        normals = [[norms[i] for i in n] for n in fnorms]       # нормали взяты из файла
+        normals = [[norms[i] for i in n] for n in fnorms]
     return verts, fcs, normals
 
 
@@ -140,9 +141,9 @@ def set_model(verts, fcs, normals=None):
 
     for fi, f in enumerate(base_faces):
         if base_normals:
-            ref = tuple(sum(cn[i] for cn in base_normals[fi]) for i in range(3))   # нормаль из файла
+            ref = tuple(sum(cn[i] for cn in base_normals[fi]) for i in range(3))
         else:
-            ref = tuple(sum(base_verts[v][i] for v in f) / len(f) for i in range(3))  # от центра к грани
+            ref = tuple(sum(base_verts[v][i] for v in f) / len(f) for i in range(3))
         if dot(normal_of(base_verts, f), ref) < 0:
             f.reverse()
             if base_normals:
@@ -162,8 +163,7 @@ def rebuild():
     faces = [f[::-1] if flip else f for f in base_faces]
     face_n = [normal_of(world, f) for f in faces]
     if base_normals:
-        corner_n = [[normalize(tuple(sum(n[i] * nm[i][j] for i in range(3)) for j in range(3)))
-                     for n in (cn[::-1] if flip else cn)] for cn in base_normals]
+        corner_n = [[normalize(tuple(sum(n[i] * nm[i][j] for i in range(3)) for j in range(3))) for n in (cn[::-1] if flip else cn)] for cn in base_normals]
     else:
         cos_limit = math.cos(math.radians(crease_var.get())) - 1e-9
         adjacent = [[] for _ in world]
@@ -448,7 +448,6 @@ tabs.add(tab_move, text="Преобразования")
 tabs.add(tab_line, text="Прямая")
 button(left, "Сбросить преобразования", on_reset)
 
-# вкладка "Объект"
 ttk.Label(tab_object, text="Фигура").pack(anchor="w")
 figure_box = combo(tab_object, ["Шар"] + list(POLYHEDRONS), "Шар", 28)
 figure_box.bind("<<ComboboxSelected>>", choose_figure)
@@ -461,7 +460,6 @@ obj_swatch.pack(side="left", padx=6)
 slider(tab_object, "Сглаживание нормалей, °", crease_var, 0, 180, 1, on_crease)
 slider(tab_object, "Фоновая подсветка", ambient_var, 0, 0.6, 0.01, schedule)
 
-# вкладка "Свет"
 ttk.Label(tab_light, text="Положение точечного источника света\n(жёлтый кружок на картинке; если его\nне видно, свет за камерой)").pack(anchor="w")
 slider(tab_light, "X", lx, -10, 10, 0.1, schedule)
 slider(tab_light, "Y", ly, -10, 10, 0.1, schedule)
