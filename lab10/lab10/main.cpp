@@ -21,13 +21,105 @@ void checkOpenGLerror() {
 }
 
 // ============================================================================
-// ЧАСТЬ 2: сюда вставить исходники шейдеров, ShaderLog() и InitShader()
+// ЧАСТЬ 2: шейдеры
+// ============================================================================
+
+// Вершинный шейдер
+const char* VertexShaderSource = R"(#version 330 core
+in vec2 coord;
+void main() {
+    gl_Position = vec4(coord, 0.0, 1.0);
+}
+)";
+
+// Фрагментный шейдер
+const char* FragShaderSource = R"(#version 330 core
+out vec4 color;
+void main() {
+    color = vec4(0.0, 1.0, 0.0, 1.0);
+}
+)";
+
+void ShaderLog(unsigned int shader) {
+    int infologLen = 0;
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &infologLen);
+    if (infologLen > 1) {
+        int charsWritten = 0;
+        std::vector<char> infoLog(infologLen);
+        glGetShaderInfoLog(shader, infologLen, &charsWritten, infoLog.data());
+        std::cout << "InfoLog: " << infoLog.data() << std::endl;
+    }
+}
+
+void ProgramLog(unsigned int program) {
+    int infologLen = 0;
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &infologLen);
+    if (infologLen > 1) {
+        int charsWritten = 0;
+        std::vector<char> infoLog(infologLen);
+        glGetProgramInfoLog(program, infologLen, &charsWritten, infoLog.data());
+        std::cout << "InfoLog: " << infoLog.data() << std::endl;
+    }
+}
+
+GLuint CompileShader(GLenum type, const char* source) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        std::cout << "Ошибка компиляции шейдера:" << std::endl;
+        ShaderLog(shader);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+void InitShader() {
+    GLuint vShader = CompileShader(GL_VERTEX_SHADER, VertexShaderSource);
+    GLuint fShader = CompileShader(GL_FRAGMENT_SHADER, FragShaderSource);
+    if (!vShader || !fShader) {
+        glDeleteShader(vShader);
+        glDeleteShader(fShader);
+        return;
+    }
+
+    Program = glCreateProgram();
+    glAttachShader(Program, vShader);
+    glAttachShader(Program, fShader);
+    glLinkProgram(Program);
+
+    glDeleteShader(vShader);
+    glDeleteShader(fShader);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(Program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        std::cout << "Ошибка линковки шейдерной программы:" << std::endl;
+        ProgramLog(Program);
+        glDeleteProgram(Program);
+        Program = 0;
+        return;
+    }
+
+    Attrib_vertex = glGetAttribLocation(Program, "coord");
+    if (Attrib_vertex == -1) {
+        std::cout << "Ошибка: не найден атрибут coord" << std::endl;
+        return;
+    }
+    checkOpenGLerror();
+}
+
+// ============================================================================
 // ЧАСТЬ 3: сюда вставить struct Vertex и InitVBO()
 // (вставлять выше функции Init)
 // ============================================================================
 
 void Init() {
-    // ЧАСТЬ 2: InitShader();
+    InitShader();
     // ЧАСТЬ 3: InitVBO();
 }
 
@@ -36,7 +128,7 @@ void Draw() {
 }
 
 void Release() {
-    // ЧАСТЬ 2: glDeleteProgram(Program);
+    glDeleteProgram(Program);
     // ЧАСТЬ 3: glDeleteBuffers(1, &VBO);
 }
 
