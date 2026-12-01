@@ -2,7 +2,7 @@ import math
 import os
 import sys
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, ttk, filedialog
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.join(project_root, 'lab6'))
@@ -11,9 +11,8 @@ sys.path.insert(1, project_root)
 from lab6.main import POLYHEDRONS
 from lab6 import task2
 
-SIZE = 480  # размер изображения в пикселях
+SIZE = 480
 
-# Направление обзора (от объекта к наблюдателю) и оси экрана
 AZIMUTH, ELEVATION = math.radians(30), math.radians(25)
 VIEW = (math.cos(ELEVATION) * math.sin(AZIMUTH), math.sin(ELEVATION),
         math.cos(ELEVATION) * math.cos(AZIMUTH))
@@ -41,7 +40,6 @@ def xyz(p):
     return (p.x, p.y, p.z)
 
 
-# --- текстура: шахматная доска, цвет зависит от (u, v), чтобы была видна ориентация ---
 def make_texture(n=64):
     texture = []
     for j in range(n):
@@ -54,15 +52,37 @@ def make_texture(n=64):
 
 
 TEXTURE = make_texture()
+TEXTURE_W = TEXTURE_H = 64
+
+
+def load_texture(path):
+    img = tk.PhotoImage(file=path)
+    w, h = img.width(), img.height()
+    tex = []
+    for j in range(h):
+        row = []
+        for i in range(w):
+            p = img.get(i, j)
+            r, g, b = map(int, p.split()) if isinstance(p, str) else p
+            row.append((r, g, b))
+        tex.append(row)
+    return tex
+
+
+def set_texture(path):
+    global TEXTURE, TEXTURE_W, TEXTURE_H
+    tex = load_texture(path)
+    TEXTURE = tex
+    TEXTURE_H = len(tex)
+    TEXTURE_W = len(tex[0])
 
 
 def sample(u, v):
-    """Билинейная интерполяция: смешиваем 4 ближайших текселя."""
-    n = len(TEXTURE)
-    x = min(1.0, max(0.0, u)) * (n - 1)
-    y = min(1.0, max(0.0, v)) * (n - 1)
+    """Билинейная интерполяция"""
+    x = min(1.0, max(0.0, u)) * (TEXTURE_W - 1)
+    y = min(1.0, max(0.0, v)) * (TEXTURE_H - 1)
     x0, y0 = int(x), int(y)
-    x1, y1 = min(x0 + 1, n - 1), min(y0 + 1, n - 1)
+    x1, y1 = min(x0 + 1, TEXTURE_W - 1), min(y0 + 1, TEXTURE_H - 1)
     fx, fy = x - x0, y - y0
     color = []
     for c in range(3):
@@ -73,7 +93,6 @@ def sample(u, v):
 
 
 def inside(px, py, polygon):
-    """Точка внутри выпуклого многоугольника: все векторные произведения одного знака."""
     signs = []
     for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
         signs.append((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0))
@@ -81,10 +100,6 @@ def inside(px, py, polygon):
 
 
 def draw_face(buffer, view_points, perspective, k, distance):
-    """Текстурирование грани по лекции: p = a + u*e1 + v*e2.
-    Вершинам соответствуют текстурные координаты: P1 -> (0,0), P2 -> (1,0),
-    последняя вершина (P4 у четырёхугольника) -> (0,1), P3 -> (1,1).
-    view_points - вершины в системе наблюдателя (x вправо, y вверх, z - глубина)."""
     a = view_points[0]
     e1 = sub(view_points[1], a)
     e2 = sub(view_points[-1], a)
@@ -93,11 +108,11 @@ def draw_face(buffer, view_points, perspective, k, distance):
     dk = distance * k
     if perspective:
         screen = [(SIZE / 2 + x / z * dk, SIZE / 2 - y / z * dk) for x, y, z in view_points]
-        n, m, l = cross(e1, e2), cross(e2, a), cross(a, e1)  # для правила Крамера
+        n, m, l = cross(e1, e2), cross(e2, a), cross(a, e1)
     else:
         screen = [(SIZE / 2 + x * k, SIZE / 2 - y * k) for x, y, z in view_points]
         det = e1[0] * e2[1] - e1[1] * e2[0]
-        if abs(det) < 1e-9:  # грань видна ребром
+        if abs(det) < 1e-9:
             return
 
     xs, ys = [p[0] for p in screen], [p[1] for p in screen]
@@ -106,7 +121,6 @@ def draw_face(buffer, view_points, perspective, k, distance):
             if not inside(px + 0.5, py + 0.5, screen):
                 continue
             if perspective:
-                # X = x/z, Y = y/z - координаты пикселя на плоскости изображения
                 X, Y = (px + 0.5 - SIZE / 2) / dk, (SIZE / 2 - py - 0.5) / dk
                 delta = X * n[0] + Y * n[1] + n[2]
                 if abs(delta) < 1e-12:
@@ -114,7 +128,6 @@ def draw_face(buffer, view_points, perspective, k, distance):
                 u = (X * m[0] + Y * m[1] + m[2]) / delta
                 v = (X * l[0] + Y * l[1] + l[2]) / delta
             else:
-                # параллельная проекция: решаем систему 2x2 по правилу Крамера
                 dx = (px + 0.5 - SIZE / 2) / k - a[0]
                 dy = (SIZE / 2 - py - 0.5) / k - a[1]
                 u = (dx * e2[1] - dy * e2[0]) / det
@@ -173,6 +186,8 @@ class Application(ttk.Frame):
 
         ttk.Button(controls, text="Сбросить", command=self.select_figure).pack(fill="x")
 
+        ttk.Button(controls, text="Загрузить текстуру", command=self.load_texture_click).pack(fill="x")
+
         self.canvas = tk.Canvas(self, background="white", highlightthickness=1,
                                 highlightbackground="#aaaaaa", width=700, height=600)
         self.canvas.grid(row=0, column=1, sticky="nsew")
@@ -213,6 +228,20 @@ class Application(ttk.Frame):
             raise ValueError("Параметры должны быть конечными числами")
         return values
 
+    def load_texture_click(self):
+        path = filedialog.askopenfilename(
+            title="Выберите текстуру",
+            filetypes=[("Images", "*.png *.gif *.ppm *.pgm"), ("All", "*.*")])
+        if not path:
+            return
+        try:
+            set_texture(path)
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось загрузить: {e}",
+                                 parent=self.winfo_toplevel())
+            return
+        self.redraw()
+
     def select_figure(self, event=None):
         poly = POLYHEDRONS[self.figure_name.get()]()
         c = poly.get_center()
@@ -245,7 +274,7 @@ class Application(ttk.Frame):
             points = [xyz(vertices[i]) for i in face.indices]
             face_center = tuple(sum(c) / len(points) for c in zip(*points))
 
-            # Отсечение нелицевых граней (как в лабораторной 8)
+            # Отсечение нелицевых граней
             n = face.get_normal(vertices)
             if dot(n, sub(face_center, center)) < 0:
                 n = (-n[0], -n[1], -n[2])
@@ -253,7 +282,6 @@ class Application(ttk.Frame):
             if dot(n, to_viewer) <= 0:
                 continue
 
-            # переходим в систему наблюдателя: x вправо, y вверх, z - расстояние до камеры
             view_points = [(dot(p, RIGHT), dot(p, UP), distance - dot(p, VIEW)) for p in points]
             if perspective and any(z <= 0 for _, _, z in view_points):
                 continue
