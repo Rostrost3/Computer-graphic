@@ -1,6 +1,7 @@
 #include <GL/glew.h>
 #include <SFML/Window.hpp>
 #include <iostream>
+#include <vector>
 
 GLuint Program;
 GLint Attrib_vertex;
@@ -114,22 +115,62 @@ void InitShader() {
 }
 
 // ============================================================================
-// ЧАСТЬ 3: сюда вставить struct Vertex и InitVBO()
-// (вставлять выше функции Init)
+// ЧАСТЬ 3: Данные и рисование
 // ============================================================================
+
+struct Vertex {
+    GLfloat x;
+    GLfloat y;
+};
+
+GLuint VAO;
+
+void InitVBO() {
+    Vertex triangle[3] = {
+        { -0.5f, -0.5f },
+        {  0.5f, -0.5f },
+        {  0.0f,  0.5f }
+    };
+
+    glGenVertexArrays(1, &VAO);
+
+    glGenBuffers(1, &VBO);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(triangle), triangle, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    checkOpenGLerror();
+}
 
 void Init() {
     InitShader();
-    // ЧАСТЬ 3: InitVBO();
+    InitVBO();
 }
 
 void Draw() {
-    // ЧАСТЬ 3: glUseProgram(Program); ... glDrawArrays(GL_TRIANGLES, 0, 3); ...
+    if (Program == 0 || Attrib_vertex == -1) return;
+
+    glUseProgram(Program);
+    glBindVertexArray(VAO);
+
+    glEnableVertexAttribArray(Attrib_vertex);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+    glVertexAttribPointer(Attrib_vertex, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glDisableVertexAttribArray(Attrib_vertex);
+    glBindVertexArray(0);
+    glUseProgram(0);
+
+    checkOpenGLerror();
 }
 
 void Release() {
     glDeleteProgram(Program);
-    // ЧАСТЬ 3: glDeleteBuffers(1, &VBO);
+    glDeleteBuffers(1, &VBO);
+    glDeleteVertexArrays(1, &VAO);
 }
 
 int main() {
