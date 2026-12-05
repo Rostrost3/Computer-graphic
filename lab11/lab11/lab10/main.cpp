@@ -249,34 +249,87 @@ void DrawUniform() {
     DrawFlat();
 }
 
-// ============================================================================
-// ЧАСТЬ В: градиентная закраска (задание 4)
-// ----------------------------------------------------------------------------
-// Что нужно сделать В:
-//  - программа Program_gradient: вершинный шейдер с "in vec2 coord; in vec3 color;"
-//    и "out vec3 vColor;", фрагментный с "in vec3 vColor;" (цвет интерполируется);
-//  - InitShaderGradient(): компиляция, линковка, glGetAttribLocation для coord и color;
-//  - DrawGradient(): glUseProgram, затем для атрибута цвета:
-//      glEnableVertexAttribArray(Attrib_color);
-//      glBindBuffer(GL_ARRAY_BUFFER, shapes[currentShape].vbo);
-//      glVertexAttribPointer(Attrib_color, 3, GL_FLOAT, GL_FALSE,
-//                            sizeof(Vertex), (void*)offsetof(Vertex, r));
-//      glBindBuffer(GL_ARRAY_BUFFER, 0);
-//    потом DrawShape(shapes[currentShape], Attrib_coord), потом
-//    glDisableVertexAttribArray(Attrib_color);
-//  - цвета вершин уже лежат в Vertex (Palette в части А), при желании поменять там.
-// Не забыть вызвать InitShaderGradient() в Init() и удалить программу в Release().
-// ============================================================================
 
-// TODO (В): заменить заглушку. Пока рисует так же, как плоский режим.
+GLuint Program_gradient;
+GLint  Attrib_gradient_coord;
+GLint  Attrib_gradient_color;
+
+const char* GradientVertexShaderSource = R"(#version 330 core
+in vec2 coord;
+in vec3 color;
+out vec3 vColor;
+void main() {
+    gl_Position = vec4(coord, 0.0, 1.0);
+    vColor = color;
+}
+)";
+
+const char* GradientFragShaderSource = R"(#version 330 core
+in vec3 vColor;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(vColor, 1.0);
+}
+)";
+
+void InitShaderGradient() {
+    GLuint vShader = CompileShader(GL_VERTEX_SHADER, GradientVertexShaderSource);
+    GLuint fShader = CompileShader(GL_FRAGMENT_SHADER, GradientFragShaderSource);
+    if (!vShader || !fShader) {
+        glDeleteShader(vShader);
+        glDeleteShader(fShader);
+        return;
+    }
+
+    Program_gradient = glCreateProgram();
+    glAttachShader(Program_gradient, vShader);
+    glAttachShader(Program_gradient, fShader);
+    glLinkProgram(Program_gradient);
+
+    glDeleteShader(vShader);
+    glDeleteShader(fShader);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(Program_gradient, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        std::cout << "Ошибка линковки шейдерной программы (градиент):" << std::endl;
+        ProgramLog(Program_gradient);
+        glDeleteProgram(Program_gradient);
+        Program_gradient = 0;
+        return;
+    }
+
+    Attrib_gradient_coord = glGetAttribLocation(Program_gradient, "coord");
+    Attrib_gradient_color = glGetAttribLocation(Program_gradient, "color");
+    if (Attrib_gradient_coord == -1 || Attrib_gradient_color == -1) {
+        std::cout << "Ошибка: не найден атрибут "
+                  << (Attrib_gradient_coord == -1 ? "coord" : "color") << " (градиент)" << std::endl;
+        glDeleteProgram(Program_gradient);
+        Program_gradient = 0;
+        return;
+    }
+    checkOpenGLerror();
+}
+
 void DrawGradient() {
-    DrawFlat();
+    if (Program_gradient == 0) return;
+    glUseProgram(Program_gradient);
+
+    glEnableVertexAttribArray(Attrib_gradient_color);
+    glBindBuffer(GL_ARRAY_BUFFER, shapes[currentShape].vbo);
+    glVertexAttribPointer(Attrib_gradient_color, 3, GL_FLOAT, GL_FALSE,
+                          sizeof(Vertex), (void*)offsetof(Vertex, r));
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    DrawShape(shapes[currentShape], Attrib_gradient_coord);
+
+    glDisableVertexAttribArray(Attrib_gradient_color);
 }
 
 void Init() {
     InitShaderFlat();
     // TODO (Б): InitShaderUniform();
-    // TODO (В): InitShaderGradient();
+    InitShaderGradient();
     InitShapes();
 }
 
@@ -295,7 +348,7 @@ void Draw() {
 void Release() {
     glDeleteProgram(Program_flat);
     // TODO (Б): glDeleteProgram(Program_uniform);
-    // TODO (В): glDeleteProgram(Program_gradient);
+    glDeleteProgram(Program_gradient);
     ReleaseShapes();
 }
 
