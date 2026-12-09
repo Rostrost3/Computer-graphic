@@ -206,6 +206,7 @@ cython_debug/
 #   could uncomment the following to ignore the entire vscode folder
 # .vscode/
 # Temporary file for partial code execution
+.vcxproj
 tempCodeRunnerFile.py
 
 # Ruff stuff:

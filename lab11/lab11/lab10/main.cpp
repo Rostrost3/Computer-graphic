@@ -175,19 +175,13 @@ void ReleaseShapes() {
 // ============================================================================
 // ЧАСТЬ 2: плоская закраска
 // ----------------------------------------------------------------------------
-// Сейчас здесь шейдер из лабы 10 (зелёный цвет константой) и заглушка DrawUniform.
-// Что нужно сделать Б:
-//  - задание 2: задать свой цвет для каждой фигуры константой в шейдере
-//    (можно несколько фрагментных шейдеров или switch по номеру фигуры);
-//  - задание 3: программа Program_uniform с "uniform vec4 uColor" во фрагментном
-//    шейдере; glGetUniformLocation (проверить на -1), glUniform4f перед рисованием,
-//    свой цвет для каждой фигуры; заменить заглушку DrawUniform().
-// Рисовать через DrawShape(shapes[currentShape], <индекс атрибута coord>).
-// Не забыть удалить программу в Release().
+// Задание 2: цвет задан константой в GLSL, из C++ передаётся только номер фигуры.
+// Задание 3: цвет каждой фигуры передаётся из C++ через uniform vec4 uColor.
 // ============================================================================
 
 GLuint Program_flat;
-GLint  Attrib_flat_coord;
+GLint  Attrib_flat_coord = -1;
+GLint  Uniform_flat_shape = -1;
 
 const char* FlatVertexShaderSource = R"(#version 330 core
 in vec2 coord;
@@ -197,9 +191,16 @@ void main() {
 )";
 
 const char* FlatFragShaderSource = R"(#version 330 core
+uniform int uShape;
 out vec4 color;
 void main() {
-    color = vec4(0.0, 1.0, 0.0, 1.0);
+    // ShapeId: quad = 0, fan = 1, pentagon = 2.
+    switch (uShape) {
+    case 0:  color = vec4(1.0, 0.0, 0.0, 1.0); break;
+    case 1:  color = vec4(0.0, 1.0, 0.0, 1.0); break;
+    case 2:  color = vec4(0.0, 0.0, 1.0, 1.0); break;
+    default: color = vec4(1.0, 1.0, 1.0, 1.0); break;
+    }
 }
 )";
 
@@ -231,22 +232,88 @@ void InitShaderFlat() {
     }
 
     Attrib_flat_coord = glGetAttribLocation(Program_flat, "coord");
-    if (Attrib_flat_coord == -1) {
-        std::cout << "Ошибка: не найден атрибут coord" << std::endl;
+    Uniform_flat_shape = glGetUniformLocation(Program_flat, "uShape");
+    if (Attrib_flat_coord == -1 || Uniform_flat_shape == -1) {
+        std::cout << "Ошибка: не найден coord или uShape (константа)" << std::endl;
+        glDeleteProgram(Program_flat);
+        Program_flat = 0;
         return;
     }
     checkOpenGLerror();
 }
 
 void DrawFlat() {
-    if (Program_flat == 0 || Attrib_flat_coord == -1) return;
+    if (Program_flat == 0 || Attrib_flat_coord == -1 || Uniform_flat_shape == -1) return;
     glUseProgram(Program_flat);
+    glUniform1i(Uniform_flat_shape, currentShape);
     DrawShape(shapes[currentShape], Attrib_flat_coord);
 }
 
-// TODO (Б): заменить заглушку. Пока рисует так же, как плоский режим.
+GLuint Program_uniform;
+GLint  Attrib_uniform_coord = -1;
+GLint  Uniform_uniform_color = -1;
+
+const GLfloat ShapeColors[SHAPE_COUNT][4] = {
+    { 1.0f, 0.5f, 0.0f, 1.0f }, // четырёхугольник — оранжевый
+    { 0.0f, 1.0f, 1.0f, 1.0f }, // веер — голубой
+    { 1.0f, 0.0f, 1.0f, 1.0f }  // пятиугольник — пурпурный
+};
+
+const char* UniformFragShaderSource = R"(#version 330 core
+uniform vec4 uColor;
+out vec4 color;
+void main() {
+    color = uColor;
+}
+)";
+
+void InitShaderUniform() {
+    // Положение вершин вычисляется так же, как в режиме константной закраски.
+    GLuint vShader = CompileShader(GL_VERTEX_SHADER, FlatVertexShaderSource);
+    GLuint fShader = CompileShader(GL_FRAGMENT_SHADER, UniformFragShaderSource);
+    if (!vShader || !fShader) {
+        glDeleteShader(vShader);
+        glDeleteShader(fShader);
+        return;
+    }
+
+    Program_uniform = glCreateProgram();
+    glAttachShader(Program_uniform, vShader);
+    glAttachShader(Program_uniform, fShader);
+    glLinkProgram(Program_uniform);
+
+    glDeleteShader(vShader);
+    glDeleteShader(fShader);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(Program_uniform, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        std::cout << "Ошибка линковки шейдерной программы (uniform):" << std::endl;
+        ProgramLog(Program_uniform);
+        glDeleteProgram(Program_uniform);
+        Program_uniform = 0;
+        return;
+    }
+
+    // Адреса получаем после линковки именно этой программы.
+    Attrib_uniform_coord = glGetAttribLocation(Program_uniform, "coord");
+    Uniform_uniform_color = glGetUniformLocation(Program_uniform, "uColor");
+    if (Attrib_uniform_coord == -1 || Uniform_uniform_color == -1) {
+        std::cout << "Ошибка: не найден coord или uColor (uniform)" << std::endl;
+        glDeleteProgram(Program_uniform);
+        Program_uniform = 0;
+        return;
+    }
+    checkOpenGLerror();
+}
+
 void DrawUniform() {
-    DrawFlat();
+    if (Program_uniform == 0 || Attrib_uniform_coord == -1 || Uniform_uniform_color == -1) return;
+    glUseProgram(Program_uniform);
+    // glUniform меняет данные текущей программы; цвет одинаков для всех фрагментов фигуры.
+    const GLfloat* c = ShapeColors[currentShape];
+    glUniform4f(Uniform_uniform_color, c[0], c[1], c[2], c[3]);
+    DrawShape(shapes[currentShape], Attrib_uniform_coord);
 }
 
 
@@ -328,7 +395,7 @@ void DrawGradient() {
 
 void Init() {
     InitShaderFlat();
-    // TODO (Б): InitShaderUniform();
+    InitShaderUniform();
     InitShaderGradient();
     InitShapes();
 }
@@ -347,7 +414,7 @@ void Draw() {
 
 void Release() {
     glDeleteProgram(Program_flat);
-    // TODO (Б): glDeleteProgram(Program_uniform);
+    glDeleteProgram(Program_uniform);
     glDeleteProgram(Program_gradient);
     ReleaseShapes();
 }
