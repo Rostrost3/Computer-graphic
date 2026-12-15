@@ -1,0 +1,427 @@
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+#include <GL/glew.h>
+#include <SFML/Window.hpp>
+#include <cmath>
+#include <cstddef>
+#include <iostream>
+#include <string>
+#include <vector>
+
+void checkOpenGLerror() {
+    GLenum err;
+    while ((err = glGetError()) != GL_NO_ERROR) {
+        const char* name = "неизвестная ошибка";
+        switch (err) {
+        case GL_INVALID_ENUM:      name = "GL_INVALID_ENUM"; break;
+        case GL_INVALID_VALUE:     name = "GL_INVALID_VALUE"; break;
+        case GL_INVALID_OPERATION: name = "GL_INVALID_OPERATION"; break;
+        case GL_OUT_OF_MEMORY:     name = "GL_OUT_OF_MEMORY"; break;
+        }
+        std::cout << "OpenGL error: " << name << std::endl;
+    }
+}
+
+void ShaderLog(unsigned int shader) {
+    int infologLen = 0;
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &infologLen);
+    if (infologLen > 1) {
+        int charsWritten = 0;
+        std::vector<char> infoLog(infologLen);
+        glGetShaderInfoLog(shader, infologLen, &charsWritten, infoLog.data());
+        std::cout << "InfoLog: " << infoLog.data() << std::endl;
+    }
+}
+
+void ProgramLog(unsigned int program) {
+    int infologLen = 0;
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &infologLen);
+    if (infologLen > 1) {
+        int charsWritten = 0;
+        std::vector<char> infoLog(infologLen);
+        glGetProgramInfoLog(program, infologLen, &charsWritten, infoLog.data());
+        std::cout << "InfoLog: " << infoLog.data() << std::endl;
+    }
+}
+
+GLuint CompileShader(GLenum type, const char* source) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+
+    GLint ok = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        std::cout << "Ошибка компиляции шейдера:" << std::endl;
+        ShaderLog(shader);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+GLuint CreateProgram(const char* vertexSource, const char* fragmentSource) {
+    GLuint vShader = CompileShader(GL_VERTEX_SHADER, vertexSource);
+    GLuint fShader = CompileShader(GL_FRAGMENT_SHADER, fragmentSource);
+    if (!vShader || !fShader) {
+        glDeleteShader(vShader);
+        glDeleteShader(fShader);
+        return 0;
+    }
+
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vShader);
+    glAttachShader(program, fShader);
+    glLinkProgram(program);
+    glDeleteShader(vShader);
+    glDeleteShader(fShader);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        std::cout << "Ошибка линковки шейдерной программы:" << std::endl;
+        ProgramLog(program);
+        glDeleteProgram(program);
+        return 0;
+    }
+    checkOpenGLerror();
+    return program;
+}
+
+struct Vertex {
+    GLfloat x, y, z;
+    GLfloat r, g, b;
+    GLfloat u, v;
+};
+
+Vertex MakeVertex(float x, float y, float z, float r, float g, float b, float u = 0.0f, float v = 0.0f) {
+    Vertex vertex = { x, y, z, r, g, b, u, v };
+    return vertex;
+}
+
+GLuint CreateVBO(const std::vector<Vertex>& vertices) {
+    GLuint vbo = 0;
+    glGenBuffers(1, &vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Vertex), vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    checkOpenGLerror();
+    return vbo;
+}
+
+GLint GetAttrib(GLuint program, const char* name) {
+    GLint location = glGetAttribLocation(program, name);
+    if (location == -1) {
+        std::cout << "Ошибка: не найден атрибут " << name << std::endl;
+    }
+    return location;
+}
+
+void EnableAttribs(GLuint vbo, GLint coord, GLint color, GLint texCoord) {
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    if (coord >= 0) {
+        glEnableVertexAttribArray(coord);
+        glVertexAttribPointer(coord, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, x));
+    }
+    if (color >= 0) {
+        glEnableVertexAttribArray(color);
+        glVertexAttribPointer(color, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, r));
+    }
+    if (texCoord >= 0) {
+        glEnableVertexAttribArray(texCoord);
+        glVertexAttribPointer(texCoord, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, u));
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void DisableAttribs(GLint coord, GLint color, GLint texCoord) {
+    if (coord >= 0)    glDisableVertexAttribArray(coord);
+    if (color >= 0)    glDisableVertexAttribArray(color);
+    if (texCoord >= 0) glDisableVertexAttribArray(texCoord);
+}
+
+GLint UniformLocation(GLuint program, const char* name) {
+    GLint location = glGetUniformLocation(program, name);
+    if (location == -1) {
+        static std::vector<std::string> warned;
+        std::string key = std::to_string(program) + ":" + name;
+        for (size_t i = 0; i < warned.size(); ++i) {
+            if (warned[i] == key) return location;
+        }
+        warned.push_back(key);
+        std::cout << "Предупреждение: uniform " << name << " не найден в шейдере" << std::endl;
+    }
+    return location;
+}
+
+void SetUniform1f(GLuint program, const char* name, float a) {
+    glUniform1f(UniformLocation(program, name), a);
+}
+void SetUniform2f(GLuint program, const char* name, float a, float b) {
+    glUniform2f(UniformLocation(program, name), a, b);
+}
+void SetUniform3f(GLuint program, const char* name, float a, float b, float c) {
+    glUniform3f(UniformLocation(program, name), a, b, c);
+}
+
+float Clamp(float value, float low, float high) {
+    return value < low ? low : (value > high ? high : value);
+}
+
+bool Pressed(sf::Keyboard::Scancode key) {
+    return sf::Keyboard::isKeyPressed(key);
+}
+
+struct Scene {
+    const char* title;
+    const char* help;
+    void (*init)();
+    void (*update)(float dt);
+    void (*draw)();
+    void (*release)();
+    void (*onKey)(sf::Keyboard::Scancode key);
+};
+
+const char* TetraVertexShader =
+    "#version 330 core\n"
+    "in vec3 coord;\n"
+    "in vec3 color;\n"
+    "out vec3 vColor;\n"
+    "uniform vec3 uOffset;   // смещение по осям (клавиши)\n"
+    "uniform vec2 uAngles;   // углы поворота: вокруг X и вокруг Y (радианы)\n"
+    "const float F = 1.7320508;   // 1 / tan(30 градусов): угол обзора 60\n"
+    "const float NEAR = 0.1;\n"
+    "const float FAR = 20.0;\n"
+    "void main() {\n"
+    "    vec3 p = coord;\n"
+    "    float cy = cos(uAngles.y), sy = sin(uAngles.y);\n"
+    "    p = vec3(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);   // поворот вокруг Y\n"
+    "    float cx = cos(uAngles.x), sx = sin(uAngles.x);\n"
+    "    p = vec3(p.x, cx * p.y - sx * p.z, sx * p.y + cx * p.z);   // поворот вокруг X\n"
+    "    p += uOffset;\n"
+    "    vec3 v = p - vec3(0.0, 0.0, 3.0);   // камера в точке (0, 0, 3), смотрит вдоль -Z\n"
+    "    gl_Position = vec4(F * v.x, F * v.y,\n"
+    "                       (FAR + NEAR) / (NEAR - FAR) * v.z + 2.0 * FAR * NEAR / (NEAR - FAR),\n"
+    "                       -v.z);\n"
+    "    vColor = color;\n"
+    "}\n";
+
+const char* TetraFragmentShader =
+    "#version 330 core\n"
+    "in vec3 vColor;\n"
+    "out vec4 fragColor;\n"
+    "void main() {\n"
+    "    fragColor = vec4(vColor, 1.0);\n"
+    "}\n";
+
+GLuint TetraProgram = 0;
+GLuint TetraVBO = 0;
+GLint  TetraAttrCoord = -1;
+GLint  TetraAttrColor = -1;
+
+const float TetraStartAngles[2] = { 0.45f, 0.60f };
+float tetraOffset[3] = { 0.0f, 0.0f, 0.0f };
+float tetraAngles[2] = { TetraStartAngles[0], TetraStartAngles[1] };
+bool  tetraSpin = false;
+
+void InitScene1() {
+    TetraProgram = CreateProgram(TetraVertexShader, TetraFragmentShader);
+    if (!TetraProgram) return;
+    TetraAttrCoord = GetAttrib(TetraProgram, "coord");
+    TetraAttrColor = GetAttrib(TetraProgram, "color");
+
+    const float s = 0.5f;
+    Vertex a = MakeVertex( s,  s,  s, 1.0f, 0.0f, 0.0f);
+    Vertex b = MakeVertex( s, -s, -s, 0.0f, 1.0f, 0.0f);
+    Vertex c = MakeVertex(-s,  s, -s, 0.0f, 0.0f, 1.0f);
+    Vertex d = MakeVertex(-s, -s,  s, 1.0f, 1.0f, 0.0f);
+
+    std::vector<Vertex> v;
+    Vertex faces[12] = { a, b, c,   a, d, b,   a, c, d,   b, d, c };
+    v.assign(faces, faces + 12);
+    TetraVBO = CreateVBO(v);
+}
+
+void UpdateScene1(float dt) {
+    const float speed = 1.5f;
+    if (Pressed(sf::Keyboard::Scancode::Left))     tetraOffset[0] -= speed * dt;
+    if (Pressed(sf::Keyboard::Scancode::Right))    tetraOffset[0] += speed * dt;
+    if (Pressed(sf::Keyboard::Scancode::Down))     tetraOffset[1] -= speed * dt;
+    if (Pressed(sf::Keyboard::Scancode::Up))       tetraOffset[1] += speed * dt;
+    if (Pressed(sf::Keyboard::Scancode::PageDown) || Pressed(sf::Keyboard::Scancode::S)) tetraOffset[2] -= speed * dt;   // от нас
+    if (Pressed(sf::Keyboard::Scancode::PageUp)   || Pressed(sf::Keyboard::Scancode::W)) tetraOffset[2] += speed * dt;   // к нам
+
+    tetraOffset[0] = Clamp(tetraOffset[0], -2.5f, 2.5f);
+    tetraOffset[1] = Clamp(tetraOffset[1], -2.5f, 2.5f);
+    tetraOffset[2] = Clamp(tetraOffset[2], -8.0f, 1.8f);
+
+    if (tetraSpin) tetraAngles[1] += 1.0f * dt;
+}
+
+void DrawScene1() {
+    if (!TetraProgram) return;
+    glUseProgram(TetraProgram);
+    SetUniform3f(TetraProgram, "uOffset", tetraOffset[0], tetraOffset[1], tetraOffset[2]);
+    SetUniform2f(TetraProgram, "uAngles", tetraAngles[0], tetraAngles[1]);
+
+    EnableAttribs(TetraVBO, TetraAttrCoord, TetraAttrColor, -1);
+    glDrawArrays(GL_TRIANGLES, 0, 12);
+    DisableAttribs(TetraAttrCoord, TetraAttrColor, -1);
+    glUseProgram(0);
+}
+
+void ReleaseScene1() {
+    glDeleteProgram(TetraProgram);
+    glDeleteBuffers(1, &TetraVBO);
+}
+
+void KeyScene1(sf::Keyboard::Scancode key) {
+    if (key == sf::Keyboard::Scancode::R) {
+        tetraSpin = !tetraSpin;
+    }
+    else if (key == sf::Keyboard::Scancode::Space) {
+        tetraOffset[0] = tetraOffset[1] = tetraOffset[2] = 0.0f;
+        tetraAngles[0] = TetraStartAngles[0];
+        tetraAngles[1] = TetraStartAngles[1];
+        tetraSpin = false;
+    }
+}
+
+void InitScene2() {}
+void UpdateScene2(float dt) { (void)dt; }
+void DrawScene2() {}
+void ReleaseScene2() {}
+void KeyScene2(sf::Keyboard::Scancode key) { (void)key; }
+
+void InitScene3() {}
+void UpdateScene3(float dt) { (void)dt; }
+void DrawScene3() {}
+void ReleaseScene3() {}
+void KeyScene3(sf::Keyboard::Scancode key) { (void)key; }
+
+void InitScene4() {}
+void UpdateScene4(float dt) { (void)dt; }
+void DrawScene4() {}
+void ReleaseScene4() {}
+void KeyScene4(sf::Keyboard::Scancode key) { (void)key; }
+
+const int SCENE_COUNT = 4;
+Scene scenes[SCENE_COUNT] = {
+    { "1 - tetrahedron",
+      "стрелки - по X и Y, PageUp/PageDown (или W/S) - по Z, R - вращение, Пробел - сброс",
+      InitScene1, UpdateScene1, DrawScene1, ReleaseScene1, KeyScene1 },
+    { "2 - cube: texture + color",
+      "(пункт Б)",
+      InitScene2, UpdateScene2, DrawScene2, ReleaseScene2, KeyScene2 },
+    { "3 - cube: two textures",
+      "(пункт В)",
+      InitScene3, UpdateScene3, DrawScene3, ReleaseScene3, KeyScene3 },
+    { "4 - circle: hue gradient",
+      "(пункт В)",
+      InitScene4, UpdateScene4, DrawScene4, ReleaseScene4, KeyScene4 },
+};
+
+int   currentScene = 0;
+GLuint VAO = 0;
+
+void ShowScene(sf::Window& window) {
+    window.setTitle(std::string("Lab | scene ") + scenes[currentScene].title);
+    std::cout << "Сцена " << (currentScene + 1) << ". Клавиши: " << scenes[currentScene].help << std::endl;
+}
+
+void UpdateViewport(int w, int h) {
+    int side = w < h ? w : h;
+    glViewport((w - side) / 2, (h - side) / 2, side, side);
+}
+
+int main() {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+
+    sf::ContextSettings settings;
+    settings.depthBits = 24;
+    settings.majorVersion = 3;
+    settings.minorVersion = 3;
+    sf::Window window(sf::VideoMode({ 600, 600 }), "Lab", sf::Style::Default, sf::State::Windowed, settings);
+    window.setVerticalSyncEnabled(true);
+    (void)window.setActive(true);
+
+    glewExperimental = GL_TRUE;
+    if (glewInit() != GLEW_OK) {
+        std::cout << "Ошибка: glewInit не сработал" << std::endl;
+        return 1;
+    }
+    glGetError();
+
+    std::cout << "OpenGL:   " << glGetString(GL_VERSION) << "\n"
+              << "GLSL:     " << glGetString(GL_SHADING_LANGUAGE_VERSION) << "\n"
+              << "Renderer: " << glGetString(GL_RENDERER) << std::endl;
+    sf::ContextSettings got = window.getSettings();
+    if (got.majorVersion < 3 || (got.majorVersion == 3 && got.minorVersion < 3)) {
+        std::cout << "Внимание: получен OpenGL " << got.majorVersion << "." << got.minorVersion
+                  << ", а для шейдеров #version 330 нужен 3.3 или выше" << std::endl;
+    }
+
+    UpdateViewport(600, 600);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glEnable(GL_DEPTH_TEST);
+
+    glGenVertexArrays(1, &VAO);
+    glBindVertexArray(VAO);
+
+    for (int i = 0; i < SCENE_COUNT; ++i) {
+        scenes[i].init();
+    }
+    checkOpenGLerror();
+
+    std::cout << "Выбор сцены: 1, 2, 3, 4. Выход: Esc." << std::endl;
+    ShowScene(window);
+
+    sf::Clock clock;
+    bool running = true;
+    while (running) {
+        float dt = clock.restart().asSeconds();
+        if (dt > 0.1f) dt = 0.1f;
+
+        while (const auto event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) {
+                running = false;
+            }
+            else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
+                sf::Keyboard::Scancode code = key->scancode;
+                if (code == sf::Keyboard::Scancode::Escape) {
+                    running = false;
+                }
+                else if (code == sf::Keyboard::Scancode::Num1) { currentScene = 0; ShowScene(window); }
+                else if (code == sf::Keyboard::Scancode::Num2) { currentScene = 1; ShowScene(window); }
+                else if (code == sf::Keyboard::Scancode::Num3) { currentScene = 2; ShowScene(window); }
+                else if (code == sf::Keyboard::Scancode::Num4) { currentScene = 3; ShowScene(window); }
+                else {
+                    scenes[currentScene].onKey(code);
+                }
+            }
+            else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
+                UpdateViewport((int)resized->size.x, (int)resized->size.y);
+            }
+        }
+
+        scenes[currentScene].update(dt);
+
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        scenes[currentScene].draw();
+        checkOpenGLerror();
+        window.display();
+    }
+
+    for (int i = 0; i < SCENE_COUNT; ++i) {
+        scenes[i].release();
+    }
+    glDeleteVertexArrays(1, &VAO);
+    window.close();
+    return 0;
+}
