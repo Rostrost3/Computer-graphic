@@ -12,6 +12,9 @@
 #include <string>
 #include <vector>
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 void checkOpenGLerror() {
     GLenum err;
     while ((err = glGetError()) != GL_NO_ERROR) {
@@ -186,37 +189,41 @@ struct Scene {
     void (*onKey)(sf::Keyboard::Scancode key);
 };
 
+// ============================================================================
+// ПУНКТ А: градиентный тетраэдр
+// ============================================================================
+
 const char* TetraVertexShader =
-    "#version 330 core\n"
-    "in vec3 coord;\n"
-    "in vec3 color;\n"
-    "out vec3 vColor;\n"
-    "uniform vec3 uOffset;   // смещение по осям (клавиши)\n"
-    "uniform vec2 uAngles;   // углы поворота: вокруг X и вокруг Y (радианы)\n"
-    "const float F = 1.7320508;   // 1 / tan(30 градусов): угол обзора 60\n"
-    "const float NEAR = 0.1;\n"
-    "const float FAR = 20.0;\n"
-    "void main() {\n"
-    "    vec3 p = coord;\n"
-    "    float cy = cos(uAngles.y), sy = sin(uAngles.y);\n"
-    "    p = vec3(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);   // поворот вокруг Y\n"
-    "    float cx = cos(uAngles.x), sx = sin(uAngles.x);\n"
-    "    p = vec3(p.x, cx * p.y - sx * p.z, sx * p.y + cx * p.z);   // поворот вокруг X\n"
-    "    p += uOffset;\n"
-    "    vec3 v = p - vec3(0.0, 0.0, 3.0);   // камера в точке (0, 0, 3), смотрит вдоль -Z\n"
-    "    gl_Position = vec4(F * v.x, F * v.y,\n"
-    "                       (FAR + NEAR) / (NEAR - FAR) * v.z + 2.0 * FAR * NEAR / (NEAR - FAR),\n"
-    "                       -v.z);\n"
-    "    vColor = color;\n"
-    "}\n";
+"#version 330 core\n"
+"in vec3 coord;\n"
+"in vec3 color;\n"
+"out vec3 vColor;\n"
+"uniform vec3 uOffset;   // смещение по осям (клавиши)\n"
+"uniform vec2 uAngles;   // углы поворота: вокруг X и вокруг Y (радианы)\n"
+"const float F = 1.7320508;   // 1 / tan(30 градусов): угол обзора 60\n"
+"const float NEAR = 0.1;\n"
+"const float FAR = 20.0;\n"
+"void main() {\n"
+"    vec3 p = coord;\n"
+"    float cy = cos(uAngles.y), sy = sin(uAngles.y);\n"
+"    p = vec3(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);   // поворот вокруг Y\n"
+"    float cx = cos(uAngles.x), sx = sin(uAngles.x);\n"
+"    p = vec3(p.x, cx * p.y - sx * p.z, sx * p.y + cx * p.z);   // поворот вокруг X\n"
+"    p += uOffset;\n"
+"    vec3 v = p - vec3(0.0, 0.0, 3.0);   // камера в точке (0, 0, 3), смотрит вдоль -Z\n"
+"    gl_Position = vec4(F * v.x, F * v.y,\n"
+"                       (FAR + NEAR) / (NEAR - FAR) * v.z + 2.0 * FAR * NEAR / (NEAR - FAR),\n"
+"                       -v.z);\n"
+"    vColor = color;\n"
+"}\n";
 
 const char* TetraFragmentShader =
-    "#version 330 core\n"
-    "in vec3 vColor;\n"
-    "out vec4 fragColor;\n"
-    "void main() {\n"
-    "    fragColor = vec4(vColor, 1.0);\n"
-    "}\n";
+"#version 330 core\n"
+"in vec3 vColor;\n"
+"out vec4 fragColor;\n"
+"void main() {\n"
+"    fragColor = vec4(vColor, 1.0);\n"
+"}\n";
 
 GLuint TetraProgram = 0;
 GLuint TetraVBO = 0;
@@ -235,10 +242,10 @@ void InitScene1() {
     TetraAttrColor = GetAttrib(TetraProgram, "color");
 
     const float s = 0.5f;
-    Vertex a = MakeVertex( s,  s,  s, 1.0f, 0.0f, 0.0f);
-    Vertex b = MakeVertex( s, -s, -s, 0.0f, 1.0f, 0.0f);
-    Vertex c = MakeVertex(-s,  s, -s, 0.0f, 0.0f, 1.0f);
-    Vertex d = MakeVertex(-s, -s,  s, 1.0f, 1.0f, 0.0f);
+    Vertex a = MakeVertex(s, s, s, 1.0f, 0.0f, 0.0f);
+    Vertex b = MakeVertex(s, -s, -s, 0.0f, 1.0f, 0.0f);
+    Vertex c = MakeVertex(-s, s, -s, 0.0f, 0.0f, 1.0f);
+    Vertex d = MakeVertex(-s, -s, s, 1.0f, 1.0f, 0.0f);
 
     std::vector<Vertex> v;
     Vertex faces[12] = { a, b, c,   a, d, b,   a, c, d,   b, d, c };
@@ -253,7 +260,7 @@ void UpdateScene1(float dt) {
     if (Pressed(sf::Keyboard::Scancode::Down))     tetraOffset[1] -= speed * dt;
     if (Pressed(sf::Keyboard::Scancode::Up))       tetraOffset[1] += speed * dt;
     if (Pressed(sf::Keyboard::Scancode::PageDown) || Pressed(sf::Keyboard::Scancode::S)) tetraOffset[2] -= speed * dt;   // от нас
-    if (Pressed(sf::Keyboard::Scancode::PageUp)   || Pressed(sf::Keyboard::Scancode::W)) tetraOffset[2] += speed * dt;   // к нам
+    if (Pressed(sf::Keyboard::Scancode::PageUp) || Pressed(sf::Keyboard::Scancode::W)) tetraOffset[2] += speed * dt;   // к нам
 
     tetraOffset[0] = Clamp(tetraOffset[0], -2.5f, 2.5f);
     tetraOffset[1] = Clamp(tetraOffset[1], -2.5f, 2.5f);
@@ -291,10 +298,147 @@ void KeyScene1(sf::Keyboard::Scancode key) {
     }
 }
 
-void InitScene2() {}
-void UpdateScene2(float dt) { (void)dt; }
-void DrawScene2() {}
-void ReleaseScene2() {}
+// ============================================================================
+// ПУНКТ Б: куб с текстурой и цветом
+// ============================================================================
+
+// Загрузка текстуры (stb_image), по схеме из лекции. Используется и частью В.
+GLuint LoadTexture(const char* path) {
+    GLuint texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    int width, height, nrChannels;
+    stbi_set_flip_vertically_on_load(true);   // в OpenGL v растёт вверх, в PNG строки идут вниз
+    unsigned char* data = stbi_load(path, &width, &height, &nrChannels, 0);
+    if (data) {
+        GLenum format = (nrChannels == 4) ? GL_RGBA : GL_RGB;
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        stbi_image_free(data);
+    }
+    else {
+        std::cout << "Не удалось загрузить текстуру: " << path << std::endl;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return texture;
+}
+
+// Вершинный шейдер: поворот и перспектива как в сцене 1, цвет и UV передаются дальше
+const char* CubeVertexShader = R"(#version 330 core
+in vec3 coord;
+in vec3 color;
+in vec2 texCoord;
+out vec3 vColor;
+out vec2 vTexCoord;
+uniform vec2 uAngles;
+const float F = 1.7320508;
+const float NEAR = 0.1;
+const float FAR = 20.0;
+void main() {
+    vec3 p = coord;
+    float cy = cos(uAngles.y), sy = sin(uAngles.y);
+    p = vec3(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);
+    float cx = cos(uAngles.x), sx = sin(uAngles.x);
+    p = vec3(p.x, cx * p.y - sx * p.z, sx * p.y + cx * p.z);
+    vec3 v = p - vec3(0.0, 0.0, 3.0);
+    gl_Position = vec4(F * v.x, F * v.y,
+                       (FAR + NEAR) / (NEAR - FAR) * v.z + 2.0 * FAR * NEAR / (NEAR - FAR),
+                       -v.z);
+    vColor = color;
+    vTexCoord = texCoord;
+}
+)";
+
+// Фрагментный шейдер: mix(текстура, цвет вершины, uColorMix); 0 - только текстура, 1 - только цвет
+const char* CubeFragmentShader = R"(#version 330 core
+in vec3 vColor;
+in vec2 vTexCoord;
+out vec4 fragColor;
+uniform sampler2D ourTexture;
+uniform float uColorMix;
+void main() {
+    vec4 texColor = texture(ourTexture, vTexCoord);
+    fragColor = mix(texColor, vec4(vColor, 1.0), uColorMix);
+}
+)";
+
+GLuint CubeProgram = 0, CubeVBO = 0, CubeTexture = 0;
+GLint  CubeAttrCoord = -1, CubeAttrColor = -1, CubeAttrTex = -1;
+float  cubeColorMix = 0.5f;
+const float CubeAngles[2] = { 0.45f, 0.60f };   // постоянный поворот, чтобы был виден объём
+
+// 6 граней по 4 угла (знак = сторона куба), против часовой стрелки снаружи
+const int CubeCorners[6][4][3] = {
+    { {-1,-1, 1}, { 1,-1, 1}, { 1, 1, 1}, {-1, 1, 1} },   // +Z
+    { { 1,-1,-1}, {-1,-1,-1}, {-1, 1,-1}, { 1, 1,-1} },   // -Z
+    { { 1,-1, 1}, { 1,-1,-1}, { 1, 1,-1}, { 1, 1, 1} },   // +X
+    { {-1,-1,-1}, {-1,-1, 1}, {-1, 1, 1}, {-1, 1,-1} },   // -X
+    { {-1, 1, 1}, { 1, 1, 1}, { 1, 1,-1}, {-1, 1,-1} },   // +Y
+    { {-1,-1,-1}, { 1,-1,-1}, { 1,-1, 1}, {-1,-1, 1} },   // -Y
+};
+
+void InitScene2() {
+    CubeProgram = CreateProgram(CubeVertexShader, CubeFragmentShader);
+    if (!CubeProgram) return;
+    CubeAttrCoord = GetAttrib(CubeProgram, "coord");
+    CubeAttrColor = GetAttrib(CubeProgram, "color");
+    CubeAttrTex = GetAttrib(CubeProgram, "texCoord");
+
+    // 6 граней x 4 угла = 24 вершины (на каждой грани свои u, v).
+    // Грань = 2 треугольника, поэтому в VBO 36 вершин для glDrawArrays.
+    const float uv[4][2] = { {0,0}, {1,0}, {1,1}, {0,1} };
+    const int order[6] = { 0, 1, 2,   0, 2, 3 };
+    std::vector<Vertex> v;
+    for (int f = 0; f < 6; ++f) {
+        for (int k = 0; k < 6; ++k) {
+            int i = order[k];
+            float x = 0.5f * CubeCorners[f][i][0];
+            float y = 0.5f * CubeCorners[f][i][1];
+            float z = 0.5f * CubeCorners[f][i][2];
+            v.push_back(MakeVertex(x, y, z, x + 0.5f, y + 0.5f, z + 0.5f, uv[i][0], uv[i][1]));
+        }
+    }
+    CubeVBO = CreateVBO(v);
+    CubeTexture = LoadTexture("texture1.png");
+}
+
+void UpdateScene2(float dt) {
+    if (Pressed(sf::Keyboard::Scancode::Up))   cubeColorMix += 0.5f * dt;
+    if (Pressed(sf::Keyboard::Scancode::Down)) cubeColorMix -= 0.5f * dt;
+    cubeColorMix = Clamp(cubeColorMix, 0.0f, 1.0f);
+}
+
+void DrawScene2() {
+    if (!CubeProgram) return;
+    glUseProgram(CubeProgram);
+    SetUniform2f(CubeProgram, "uAngles", CubeAngles[0], CubeAngles[1]);
+    SetUniform1f(CubeProgram, "uColorMix", cubeColorMix);
+
+    glActiveTexture(GL_TEXTURE0);                                  // блок 0
+    glBindTexture(GL_TEXTURE_2D, CubeTexture);
+    glUniform1i(UniformLocation(CubeProgram, "ourTexture"), 0);    // sampler читает блок 0
+
+    EnableAttribs(CubeVBO, CubeAttrCoord, CubeAttrColor, CubeAttrTex);
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+    DisableAttribs(CubeAttrCoord, CubeAttrColor, CubeAttrTex);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
+}
+
+void ReleaseScene2() {
+    glDeleteProgram(CubeProgram);
+    glDeleteBuffers(1, &CubeVBO);
+    glDeleteTextures(1, &CubeTexture);
+}
+
 void KeyScene2(sf::Keyboard::Scancode key) { (void)key; }
 
 void InitScene3() {}
@@ -315,7 +459,7 @@ Scene scenes[SCENE_COUNT] = {
       "стрелки - по X и Y, PageUp/PageDown (или W/S) - по Z, R - вращение, Пробел - сброс",
       InitScene1, UpdateScene1, DrawScene1, ReleaseScene1, KeyScene1 },
     { "2 - cube: texture + color",
-      "(пункт Б)",
+      "стрелки вверх/вниз - влияние цвета (0 - только текстура, 1 - только цвет)",
       InitScene2, UpdateScene2, DrawScene2, ReleaseScene2, KeyScene2 },
     { "3 - cube: two textures",
       "(пункт В)",
@@ -359,12 +503,12 @@ int main() {
     glGetError();
 
     std::cout << "OpenGL:   " << glGetString(GL_VERSION) << "\n"
-              << "GLSL:     " << glGetString(GL_SHADING_LANGUAGE_VERSION) << "\n"
-              << "Renderer: " << glGetString(GL_RENDERER) << std::endl;
+        << "GLSL:     " << glGetString(GL_SHADING_LANGUAGE_VERSION) << "\n"
+        << "Renderer: " << glGetString(GL_RENDERER) << std::endl;
     sf::ContextSettings got = window.getSettings();
     if (got.majorVersion < 3 || (got.majorVersion == 3 && got.minorVersion < 3)) {
         std::cout << "Внимание: получен OpenGL " << got.majorVersion << "." << got.minorVersion
-                  << ", а для шейдеров #version 330 нужен 3.3 или выше" << std::endl;
+            << ", а для шейдеров #version 330 нужен 3.3 или выше" << std::endl;
     }
 
     UpdateViewport(600, 600);
