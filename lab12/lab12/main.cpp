@@ -302,7 +302,6 @@ void KeyScene1(sf::Keyboard::Scancode key) {
 // ПУНКТ Б: куб с текстурой и цветом
 // ============================================================================
 
-// Загрузка текстуры (stb_image), по схеме из лекции. Используется и частью В.
 GLuint LoadTexture(const char* path) {
     GLuint texture;
     glGenTextures(1, &texture);
@@ -314,7 +313,7 @@ GLuint LoadTexture(const char* path) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
     int width, height, nrChannels;
-    stbi_set_flip_vertically_on_load(true);   // в OpenGL v растёт вверх, в PNG строки идут вниз
+    stbi_set_flip_vertically_on_load(true);
     unsigned char* data = stbi_load(path, &width, &height, &nrChannels, 0);
     if (data) {
         GLenum format = (nrChannels == 4) ? GL_RGBA : GL_RGB;
@@ -330,7 +329,6 @@ GLuint LoadTexture(const char* path) {
     return texture;
 }
 
-// Вершинный шейдер: поворот и перспектива как в сцене 1, цвет и UV передаются дальше
 const char* CubeVertexShader = R"(#version 330 core
 in vec3 coord;
 in vec3 color;
@@ -356,7 +354,6 @@ void main() {
 }
 )";
 
-// Фрагментный шейдер: mix(текстура, цвет вершины, uColorMix); 0 - только текстура, 1 - только цвет
 const char* CubeFragmentShader = R"(#version 330 core
 in vec3 vColor;
 in vec2 vTexCoord;
@@ -372,16 +369,15 @@ void main() {
 GLuint CubeProgram = 0, CubeVBO = 0, CubeTexture = 0;
 GLint  CubeAttrCoord = -1, CubeAttrColor = -1, CubeAttrTex = -1;
 float  cubeColorMix = 0.5f;
-const float CubeAngles[2] = { 0.45f, 0.60f };   // постоянный поворот, чтобы был виден объём
+const float CubeAngles[2] = { 0.45f, 0.60f };
 
-// 6 граней по 4 угла (знак = сторона куба), против часовой стрелки снаружи
 const int CubeCorners[6][4][3] = {
-    { {-1,-1, 1}, { 1,-1, 1}, { 1, 1, 1}, {-1, 1, 1} },   // +Z
-    { { 1,-1,-1}, {-1,-1,-1}, {-1, 1,-1}, { 1, 1,-1} },   // -Z
-    { { 1,-1, 1}, { 1,-1,-1}, { 1, 1,-1}, { 1, 1, 1} },   // +X
-    { {-1,-1,-1}, {-1,-1, 1}, {-1, 1, 1}, {-1, 1,-1} },   // -X
-    { {-1, 1, 1}, { 1, 1, 1}, { 1, 1,-1}, {-1, 1,-1} },   // +Y
-    { {-1,-1,-1}, { 1,-1,-1}, { 1,-1, 1}, {-1,-1, 1} },   // -Y
+    { {-1,-1, 1}, { 1,-1, 1}, { 1, 1, 1}, {-1, 1, 1} },
+    { { 1,-1,-1}, {-1,-1,-1}, {-1, 1,-1}, { 1, 1,-1} },
+    { { 1,-1, 1}, { 1,-1,-1}, { 1, 1,-1}, { 1, 1, 1} },
+    { {-1,-1,-1}, {-1,-1, 1}, {-1, 1, 1}, {-1, 1,-1} },
+    { {-1, 1, 1}, { 1, 1, 1}, { 1, 1,-1}, {-1, 1,-1} },
+    { {-1,-1,-1}, { 1,-1,-1}, { 1,-1, 1}, {-1,-1, 1} },
 };
 
 void InitScene2() {
@@ -391,8 +387,6 @@ void InitScene2() {
     CubeAttrColor = GetAttrib(CubeProgram, "color");
     CubeAttrTex = GetAttrib(CubeProgram, "texCoord");
 
-    // 6 граней x 4 угла = 24 вершины (на каждой грани свои u, v).
-    // Грань = 2 треугольника, поэтому в VBO 36 вершин для glDrawArrays.
     const float uv[4][2] = { {0,0}, {1,0}, {1,1}, {0,1} };
     const int order[6] = { 0, 1, 2,   0, 2, 3 };
     std::vector<Vertex> v;
@@ -421,9 +415,9 @@ void DrawScene2() {
     SetUniform2f(CubeProgram, "uAngles", CubeAngles[0], CubeAngles[1]);
     SetUniform1f(CubeProgram, "uColorMix", cubeColorMix);
 
-    glActiveTexture(GL_TEXTURE0);                                  // блок 0
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, CubeTexture);
-    glUniform1i(UniformLocation(CubeProgram, "ourTexture"), 0);    // sampler читает блок 0
+    glUniform1i(UniformLocation(CubeProgram, "ourTexture"), 0);
 
     EnableAttribs(CubeVBO, CubeAttrCoord, CubeAttrColor, CubeAttrTex);
     glDrawArrays(GL_TRIANGLES, 0, 36);
