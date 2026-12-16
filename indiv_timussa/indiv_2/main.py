@@ -1,5 +1,3 @@
-"""Корнуэльская комната. Обратная трассировка лучей по лекции 13, слайды 27–43."""
-
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import math
@@ -46,25 +44,32 @@ def dot(a, b):
 
 
 def reflect(direction, normal):
-    # Лекция, слайд 32: R = I - 2 N (N · I).
+    # R = D - 2 N (N · D).
     return direction - 2 * dot(direction, normal)[:, None] * normal
 
 
 def box_interval(origin, direction, low, high):
-    """Пересечение с тремя парами плоскостей; параллельные лучи учтены явно."""
+    """Расстояние до входа и выхода из куба"""
+
     parallel = np.abs(direction) < 1e-12
     safe = np.where(parallel, 1.0, direction)
+
     a, b = (low - origin) / safe, (high - origin) / safe
+
     near = np.where(parallel, -np.inf, np.minimum(a, b))
     far = np.where(parallel, np.inf, np.maximum(a, b))
+
     outside = np.any(parallel & ((origin < low) | (origin > high)), axis=1)
     return near.max(axis=1), far.min(axis=1), outside
 
 
 def object_distance(obj, origin, direction):
+    """Расстояние от начала каждого луча до фигуры"""
     relative = origin - obj.center
+
     if obj.kind == "sphere":
         b = dot(relative, direction)
+
         discriminant = b * b - dot(relative, relative) + obj.size ** 2
         root = np.sqrt(np.maximum(discriminant, 0))
         near, far = -b - root, -b + root
@@ -72,23 +77,22 @@ def object_distance(obj, origin, direction):
     else:
         near, far, outside = box_interval(relative, direction, -obj.size, obj.size)
         valid = (near <= far) & ~outside
+
     distance = np.where(near > EPS, near, far)  # Также выход из прозрачного тела.
     return np.where(valid & (distance > EPS), distance, np.inf)
 
 
 def room_intersection(origin, direction):
-    """Замкнутый куб: все шесть граней участвуют и в первичных, и во вторичных лучах."""
+    """Расстояние до грани комнаты и номер грани"""
     _, far, outside = box_interval(origin, direction, ROOM_MIN, ROOM_MAX)
     point = origin + far[:, None] * direction
     axis = np.argmax(np.abs(point), axis=1)
     wall = 2 * axis + (point[np.arange(len(point)), axis] > 0)
-    # Нулевое расстояние нужно при выходе из прозрачного тела прямо на пол:
-    # его нижняя грань и грань комнаты совпадают.
+
     return np.where(~outside & (far >= -EPS), np.maximum(far, 0), np.inf), wall
 
 
 def coefficients(mirror, transparent):
-    """Свойства независимы: при совместном включении оба вклада сохраняются."""
     if transparent:
         return (0.35 if mirror else 0.0), (0.6 if mirror else 0.96)
     return (0.85 if mirror else 0.0), 0.0
@@ -100,7 +104,7 @@ def default_settings():
 
 
 def shadow(origin, direction, distance, settings):
-    # Слайды 29–31: непрозрачный объект блокирует свет, прозрачный ослабляет.
+    # непрозрачный объект блокирует свет, прозрачный ослабляет.
     visibility = np.ones(len(origin))
     for i, obj in enumerate(OBJECTS):
         blocked = object_distance(obj, origin, direction) < distance - EPS
@@ -113,36 +117,50 @@ def trace(origin, direction, settings, depth=0):
     count = len(origin)
     if count == 0:
         return np.zeros((0, 3))
-    distance, wall = room_intersection(origin, direction)
-    hit = np.full(count, -1, dtype=int)
+    
+    distance, wall = room_intersection(origin, direction) # без учета фигур, до стены
+    
+    hit = np.full(count, -1, dtype=int) # в какую фигуру попадает луч
+    
     for i, obj in enumerate(OBJECTS):
         candidate = object_distance(obj, origin, direction)
-        # На совпадающих гранях сначала обрабатываем выход из тела,
-        # затем пол. Иначе погрешность сравнения случайно пропускает
-        # преломление на части пикселей и создаёт крап на прозрачном кубе.
+        # На совпадающих гранях сначала обрабатываем выход из тела, затем пол
         closer = np.isfinite(candidate) & (candidate <= distance + EPS)
         distance[closer], hit[closer] = candidate[closer], i
+
     finite = np.isfinite(distance)
+
     if not finite.all():
         color = np.zeros((count, 3))
         color[finite] = trace(origin[finite], direction[finite], settings, depth)
         return color
-    point = origin + direction * distance[:, None]
+    
+    point = origin + direction * distance[:, None] # точка попадания
+
     normal, base = WALL_NORMALS[wall].copy(), WALL_COLORS[wall].copy()
-    kr = np.where((hit == -1) & (wall == settings["wall"]), 0.9, 0.0)
-    kt = np.zeros(count)
+
+    kr = np.where((hit == -1) & (wall == settings["wall"]), 0.9, 0.0) # Если стена зеркальная
+    kt = np.zeros(count) # коэф прозрачности для каждого луча
+
     for i, obj in enumerate(OBJECTS):
-        mask = hit == i
+        mask = hit == i  # Лучи, попавшие в эту фигуру
+
         if not mask.any():
             continue
-        local = point[mask] - obj.center
+
+        local = point[mask] - obj.center # Вектор от центра к этой фигуре
+
         if obj.kind == "sphere":
             normal[mask] = unit(local)
         else:
+            # Наибольшая по модулю координата каждой точки
             axis = np.argmax(np.abs(local), axis=1)
+
             n = np.zeros_like(local)
+
             n[np.arange(len(n)), axis] = np.sign(local[np.arange(len(n)), axis])
             normal[mask] = n
+
         base[mask] = obj.color
         kr[mask], kt[mask] = coefficients(settings["mirror"][i], settings["transparent"][i])
 
@@ -152,40 +170,46 @@ def trace(origin, direction, settings, depth=0):
     # Фильтр применяется при выходе, один раз за пройденный отрезок,
     # поэтому оттенок зависит от толщины, а не от количества поверхностей.
     medium_filter = np.ones_like(base)
+    
     in_glass = exiting & (kt > 0)
     medium_filter[in_glass] = np.exp(
         -0.9 * (1 - base[in_glass]) * distance[in_glass, None])
-    # Локальная модель diffuse + specular и ambient, как на слайде 30.
+
     local_color = 0.10 * base
     specular = np.zeros_like(base)
     lights = [(np.array((0.0, 1.65, 0.3)), 1.25)]
+
     if settings["light2"]:
         lights.append((np.array(settings["position"]), 0.75))
+
+
     for position, intensity in lights:
         delta = position - point
         length = np.linalg.norm(delta, axis=1)
         light = unit(delta)
+
         cosine = np.maximum(dot(normal, light), 0)
         visible = np.zeros(count)
         mask = cosine > 0
+
         visible[mask] = shadow(point[mask] + normal[mask] * (4 * EPS),
                                light[mask], length[mask], settings)
+        
         power = intensity * visible / (1 + 0.08 * length ** 2)
+
         highlight = np.maximum(dot(reflect(-light, normal), -direction), 0) ** 60
         local_color += power[:, None] * base * cosine[:, None]
         # Поверхностный блик сохраняется и у прозрачного материала.
         specular += (0.15 * power * highlight * (hit >= 0))[:, None]
 
-    # Слайд 37: I = I_local + kr * I_reflection + kt * I_refraction.
-    # Диффузная доля уменьшается при передаче энергии во вторичные лучи.
     color = (1 - kr - kt)[:, None] * local_color + specular
-    if depth >= DEPTH:  # Слайд 43: ограничиваем число итераций.
+    if depth >= DEPTH:
         return color * medium_filter
 
     transmitted = np.zeros_like(direction)
     mask = kt > 0
+
     if mask.any():
-        # Слайд 33: преломление при n1/n2, с учётом входа и выхода из тела.
         eta = np.where(exiting[mask], 1.5, 1 / 1.5)
         cosine = -dot(direction[mask], normal[mask])
         discriminant = 1 - eta ** 2 * (1 - cosine ** 2)
@@ -195,6 +219,7 @@ def trace(origin, direction, settings, depth=0):
         total = np.flatnonzero(mask)[discriminant < 0]
         kr[total] += kt[total]  # Полное внутреннее отражение.
         kt[total] = 0
+
     for weight, rays in ((kr, reflect(direction, normal)), (kt, transmitted)):
         mask = weight > 0
         if mask.any():
@@ -203,8 +228,7 @@ def trace(origin, direction, settings, depth=0):
             # Смещение не должно переносить начало луча за замкнутую комнату.
             next_origin = point[mask] + rays * (4 * EPS)
             outside = np.any((next_origin < ROOM_MIN) | (next_origin > ROOM_MAX), axis=1)
-            # В месте контакта начинаем на самой грани комнаты. Перенос
-            # обратно внутрь куба привёл бы к повторным попаданиям в его дно.
+            # В месте контакта начинаем на самой грани комнаты
             next_origin[outside] = np.clip(point[mask][outside], ROOM_MIN, ROOM_MAX)
             color[mask] += weight[mask, None] * trace(
                 next_origin, rays, settings, depth + 1)
@@ -212,19 +236,27 @@ def trace(origin, direction, settings, depth=0):
 
 
 def render(settings, size=480):
-    """Первичный луч через центр каждого пикселя (слайды 26–27)."""
-    camera = np.array((0, 0.5, 1.95))  # Передняя грань z=2 остаётся за камерой.
+    """Первичный луч через центр каждого пикселя"""
+    camera = np.array((0, 0.5, 1.95))
+
     forward = unit(np.array((0, -0.4, -1.0)))
     right = unit(np.cross(forward, np.array((0, 1, 0))))
     up = np.cross(right, forward)
-    scale = math.tan(math.radians(90) / 2)
-    coordinates = (2 * (np.arange(size) + 0.5) / size - 1) * scale
+
+    scale = math.tan(math.radians(90) / 2) # Угол обзора
+    coordinates = (2 * (np.arange(size) + 0.5) / size - 1) * scale # Координаты центров пикселей
     image = np.empty((size, size, 3), dtype=np.uint8)
-    # Пачки строк ограничивают расход памяти при разветвлении дерева лучей.
+
     for start in range(0, size, 24):
         stop = min(start + 24, size)
         x, y = np.meshgrid(coordinates, -coordinates[start:stop])
-        direction = unit((forward + x[..., None] * right + y[..., None] * up).reshape(-1, 3))
+
+        direction = unit(
+            (
+                forward + x[..., None] * right + y[..., None] * up
+            ).reshape(-1, 3)
+        )
+        
         origin = np.broadcast_to(camera, direction.shape)
         color = trace(origin, direction, settings).reshape(stop - start, size, 3)
         image[start:stop] = (np.clip(color, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
