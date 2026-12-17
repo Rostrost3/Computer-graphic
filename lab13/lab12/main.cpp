@@ -197,7 +197,7 @@ struct Mesh {
 bool ParseOBJ(const char* path, std::vector<Vertex>& out) {
     std::ifstream file(path);
     if (!file) return false;
-
+    
     std::vector<float> pos, uv;
     std::string line;
     while (std::getline(file, line)) {
