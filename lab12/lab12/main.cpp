@@ -435,17 +435,162 @@ void ReleaseScene2() {
 
 void KeyScene2(sf::Keyboard::Scancode key) { (void)key; }
 
-void InitScene3() {}
-void UpdateScene3(float dt) { (void)dt; }
-void DrawScene3() {}
-void ReleaseScene3() {}
-void KeyScene3(sf::Keyboard::Scancode key) { (void)key; }
+// ============================================================================
+// ЧАСТЬ C: куб с двумя текстурами (сцена 3)
+// ============================================================================
 
-void InitScene4() {}
-void UpdateScene4(float dt) { (void)dt; }
-void DrawScene4() {}
-void ReleaseScene4() {}
-void KeyScene4(sf::Keyboard::Scancode key) { (void)key; }
+const char* TwoTexturesFragmentShader = R"(#version 330 core
+in vec2 vTexCoord;
+out vec4 fragColor;
+uniform sampler2D ourTexture1;
+uniform sampler2D ourTexture2;
+uniform float uMix;
+void main() {
+    fragColor = mix(texture(ourTexture1, vTexCoord),
+                    texture(ourTexture2, vTexCoord), uMix);
+}
+)";
+
+GLuint TwoTexturesProgram = 0, SecondTexture = 0;
+GLint TwoTexturesAttrCoord = -1, TwoTexturesAttrTex = -1;
+float textureMix = 0.5f;
+
+void InitScene3() {
+    TwoTexturesProgram = CreateProgram(CubeVertexShader, TwoTexturesFragmentShader);
+    if (!TwoTexturesProgram) return;
+    TwoTexturesAttrCoord = GetAttrib(TwoTexturesProgram, "coord");
+    TwoTexturesAttrTex = GetAttrib(TwoTexturesProgram, "texCoord");
+    // Геометрия и первая текстура уже созданы в InitScene2.
+    SecondTexture = LoadTexture("texture2.png");
+}
+
+void UpdateScene3(float dt) {
+    if (Pressed(sf::Keyboard::Scancode::Up))   textureMix += 0.5f * dt;
+    if (Pressed(sf::Keyboard::Scancode::Down)) textureMix -= 0.5f * dt;
+    textureMix = Clamp(textureMix, 0.0f, 1.0f);
+}
+
+void DrawScene3() {
+    if (!TwoTexturesProgram) return;
+    glUseProgram(TwoTexturesProgram);
+    SetUniform2f(TwoTexturesProgram, "uAngles", CubeAngles[0], CubeAngles[1]);
+    SetUniform1f(TwoTexturesProgram, "uMix", textureMix);
+
+    // Как в лекции: sampler получает номер блока, а не ID текстуры.
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, CubeTexture);
+    glUniform1i(UniformLocation(TwoTexturesProgram, "ourTexture1"), 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, SecondTexture);
+    glUniform1i(UniformLocation(TwoTexturesProgram, "ourTexture2"), 1);
+
+    EnableAttribs(CubeVBO, TwoTexturesAttrCoord, -1, TwoTexturesAttrTex);
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+    DisableAttribs(TwoTexturesAttrCoord, -1, TwoTexturesAttrTex);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
+}
+
+void ReleaseScene3() {
+    glDeleteProgram(TwoTexturesProgram);
+    glDeleteTextures(1, &SecondTexture);
+    // Общие CubeVBO и CubeTexture освобождает ReleaseScene2.
+}
+
+void KeyScene3(sf::Keyboard::Scancode key) {
+    if (key == sf::Keyboard::Scancode::Space) textureMix = 0.5f;
+}
+
+// ============================================================================
+// ЧАСТЬ C: градиентный круг (сцена 4)
+// ============================================================================
+
+const char* CircleVertexShader = R"(#version 330 core
+in vec3 coord;
+in vec3 color;
+out vec3 vColor;
+uniform vec2 uScale;
+void main() {
+    gl_Position = vec4(coord.xy * uScale, coord.z, 1.0);
+    vColor = color;
+}
+)";
+
+GLuint CircleProgram = 0, CircleVBO = 0;
+GLint CircleAttrCoord = -1, CircleAttrColor = -1;
+const int CircleSegments = 360;
+float circleScale[2] = { 1.0f, 1.0f };
+
+// H в градусах, S и V в диапазоне [0, 1].
+void HSVtoRGB(float hue, float saturation, float value, float& r, float& g, float& b) {
+    hue = std::fmod(hue, 360.0f);
+    if (hue < 0.0f) hue += 360.0f;
+    const float chroma = value * saturation;
+    const float x = chroma * (1.0f - std::fabs(std::fmod(hue / 60.0f, 2.0f) - 1.0f));
+    const float m = value - chroma;
+    if      (hue < 60.0f)  { r = chroma; g = x;      b = 0.0f; }
+    else if (hue < 120.0f) { r = x;      g = chroma; b = 0.0f; }
+    else if (hue < 180.0f) { r = 0.0f;   g = chroma; b = x; }
+    else if (hue < 240.0f) { r = 0.0f;   g = x;      b = chroma; }
+    else if (hue < 300.0f) { r = x;      g = 0.0f;   b = chroma; }
+    else                  { r = chroma; g = 0.0f;   b = x; }
+    r += m; g += m; b += m;
+}
+
+void InitScene4() {
+    CircleProgram = CreateProgram(CircleVertexShader, TetraFragmentShader);
+    if (!CircleProgram) return;
+    CircleAttrCoord = GetAttrib(CircleProgram, "coord");
+    CircleAttrColor = GetAttrib(CircleProgram, "color");
+
+    const float pi = 3.14159265358979323846f;
+    const float radius = 0.6f;
+    std::vector<Vertex> vertices;
+    vertices.reserve(CircleSegments + 2);
+    vertices.push_back(MakeVertex(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f));
+    for (int i = 0; i < CircleSegments; ++i) {
+        const float hue = 360.0f * i / CircleSegments;
+        const float angle = 2.0f * pi * i / CircleSegments;
+        float r, g, b;
+        HSVtoRGB(hue, 1.0f, 1.0f, r, g, b);
+        vertices.push_back(MakeVertex(radius * std::cos(angle), radius * std::sin(angle),
+                                      0.0f, r, g, b));
+    }
+    // Замыкаем веер точной копией первой вершины окружности.
+    vertices.push_back(vertices[1]);
+    CircleVBO = CreateVBO(vertices);
+}
+
+void UpdateScene4(float dt) {
+    if (Pressed(sf::Keyboard::Scancode::Left))  circleScale[0] -= 0.7f * dt;
+    if (Pressed(sf::Keyboard::Scancode::Right)) circleScale[0] += 0.7f * dt;
+    if (Pressed(sf::Keyboard::Scancode::Down))  circleScale[1] -= 0.7f * dt;
+    if (Pressed(sf::Keyboard::Scancode::Up))    circleScale[1] += 0.7f * dt;
+    circleScale[0] = Clamp(circleScale[0], 0.1f, 1.6f);
+    circleScale[1] = Clamp(circleScale[1], 0.1f, 1.6f);
+}
+
+void DrawScene4() {
+    if (!CircleProgram) return;
+    glUseProgram(CircleProgram);
+    SetUniform2f(CircleProgram, "uScale", circleScale[0], circleScale[1]);
+    EnableAttribs(CircleVBO, CircleAttrCoord, CircleAttrColor, -1);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, CircleSegments + 2);
+    DisableAttribs(CircleAttrCoord, CircleAttrColor, -1);
+    glUseProgram(0);
+}
+
+void ReleaseScene4() {
+    glDeleteProgram(CircleProgram);
+    glDeleteBuffers(1, &CircleVBO);
+}
+
+void KeyScene4(sf::Keyboard::Scancode key) {
+    if (key == sf::Keyboard::Scancode::Space) circleScale[0] = circleScale[1] = 1.0f;
+}
 
 const int SCENE_COUNT = 4;
 Scene scenes[SCENE_COUNT] = {
@@ -456,10 +601,10 @@ Scene scenes[SCENE_COUNT] = {
       "стрелки вверх/вниз - влияние цвета (0 - только текстура, 1 - только цвет)",
       InitScene2, UpdateScene2, DrawScene2, ReleaseScene2, KeyScene2 },
     { "3 - cube: two textures",
-      "(пункт В)",
+      "вверх/вниз - доля второй текстуры (0 - первая, 1 - вторая), Пробел - 50/50",
       InitScene3, UpdateScene3, DrawScene3, ReleaseScene3, KeyScene3 },
     { "4 - circle: hue gradient",
-      "(пункт В)",
+      "влево/вправо - масштаб по X, вниз/вверх - масштаб по Y, Пробел - сброс",
       InitScene4, UpdateScene4, DrawScene4, ReleaseScene4, KeyScene4 },
 };
 

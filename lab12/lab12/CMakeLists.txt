@@ -16,3 +16,11 @@ target_link_libraries(lab12 PRIVATE
     GLEW::GLEW
     OpenGL::GL
 )
+
+# Картинки должны лежать рядом с исполняемым файлом при запуске из build.
+add_custom_command(TARGET lab12 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/texture1.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/texture2.png"
+        "$<TARGET_FILE_DIR:lab12>"
+)
