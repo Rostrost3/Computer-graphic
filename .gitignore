@@ -327,7 +327,6 @@ StyleCopReport.xml
 *_i.h
 *.ilk
 *.meta
-*.obj
 *.idb
 *.iobj
 *.pch
