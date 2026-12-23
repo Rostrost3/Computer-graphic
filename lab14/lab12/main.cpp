@@ -672,25 +672,72 @@ void ReleaseScene() {
 // ЧАСТЬ 2: МОДЕЛИ ОСВЕЩЕНИЯ
 // ############################################################################
 
+enum ShadingModel { SHADE_PHONG = 0, SHADE_TOON = 1, SHADE_GOOCH = 2 };
+
+struct ObjectLook {
+    int      model;
+    Material material;
+};
+
+const ObjectLook Looks[] = {
+    { SHADE_PHONG, { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.04f, 0.04f, 0.04f },  8.0f } },
+    { SHADE_PHONG, { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.70f, 0.70f, 0.70f }, 64.0f } },
+    { SHADE_TOON,  { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.90f, 0.90f, 0.90f }, 40.0f } },
+    { SHADE_PHONG, { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.08f, 0.08f, 0.08f }, 10.0f } },
+    { SHADE_TOON,  { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.00f, 0.00f, 0.00f }, 16.0f } }, 
+    { SHADE_GOOCH, { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.25f, 0.25f, 0.25f }, 16.0f } },
+    { SHADE_PHONG, { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.35f, 0.35f, 0.35f }, 32.0f } }, 
+    { SHADE_GOOCH, { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.50f, 0.50f, 0.50f }, 32.0f } },
+};
+static_assert((int)(sizeof(Looks) / sizeof(Looks[0])) == OBJECT_COUNT, "Looks: строк должно быть столько же, сколько объектов в Objects");
+
 int ObjectShadingModel(int objectIndex) {
-    (void)objectIndex;
-    return 0;
+    return Looks[objectIndex].model;
 }
 
 Material ObjectMaterial(int objectIndex) {
-    (void)objectIndex;
-    Material m = { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 0.5f, 0.5f, 0.5f }, 32.0f };
-    return m;
+    return Looks[objectIndex].material;
 }
 
-// ЗАГЛУШКА: только рассеянный свет (N * L), чтобы было видно работу источников.
-// Часть 2 заменит телом с ветвлением по model: 0 - Phong, 1 - Toon, 2 - третья.
 const char* ShadeGLSL = R"(
+vec3 ShadePhong(vec3 N, vec3 L, vec3 V, vec3 lightColor, vec3 tex) {
+    float NdotL = max(dot(N, L), 0.0);
+    vec3 diffuse = tex * uMaterial.diffuse * NdotL;
+    vec3 R = reflect(-L, N);
+    float spec = 0.0;
+    if (NdotL > 0.0) spec = pow(max(dot(R, V), 0.0), uMaterial.shininess);
+    return (diffuse + uMaterial.specular * spec) * lightColor;
+}
+
+vec3 ShadeToon(vec3 N, vec3 L, vec3 V, vec3 lightColor, vec3 tex) {
+    float NdotL = dot(N, L);
+    float level = 0.0;
+    if (NdotL > 0.5)      level = 1.3;
+    else if (NdotL > 0.2) level = 1.0;
+    else if (NdotL > 0.0) level = 0.3;
+    vec3 color = tex * uMaterial.diffuse * level;
+    float spec = 0.0;
+    if (NdotL > 0.0) spec = pow(max(dot(reflect(-L, N), V), 0.0), uMaterial.shininess);
+    color += uMaterial.specular * step(0.5, spec);
+    return color * lightColor;
+}
+
+vec3 ShadeGooch(vec3 N, vec3 L, vec3 V, vec3 lightColor, vec3 tex) {
+    vec3 surface = tex * uMaterial.diffuse;
+    vec3 kCool = min(vec3(0.0, 0.0, 0.4) + 0.2 * surface, 1.0);
+    vec3 kWarm = min(vec3(0.4, 0.4, 0.0) + 0.6 * surface, 1.0);
+    float t = (1.0 + dot(N, L)) * 0.5;
+    vec3 kFinal = mix(kCool, kWarm, t);
+    float spec = pow(max(dot(reflect(-L, N), V), 0.0), uMaterial.shininess);
+    return min(kFinal + uMaterial.specular * spec, 1.0) * lightColor;
+}
+
 vec3 Shade(int model, vec3 N, vec3 L, vec3 V, vec3 lightColor, vec3 tex) {
-    return tex * uMaterial.diffuse * lightColor * max(dot(N, L), 0.0);
+    if (model == 1) return ShadeToon(N, L, V, lightColor, tex);
+    if (model == 2) return ShadeGooch(N, L, V, lightColor, tex);
+    return ShadePhong(N, L, V, lightColor, tex);
 }
 )";
-
 
 // ############################################################################
 // ЧАСТЬ 3: ПРОЖЕКТОР И УПРАВЛЕНИЕ СВЕТОМ (ЗАГЛУШКА, ЗАМЕНИТЬ)
